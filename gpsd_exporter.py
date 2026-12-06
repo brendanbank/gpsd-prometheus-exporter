@@ -38,9 +38,9 @@ from argparse import ArgumentParser
 from argparse import RawDescriptionHelpFormatter
 
 __all__ = []
-__version__ = "1.1.19"
+__version__ = "1.1.20"
 __date__ = '2021-01-10'
-__updated__ = '2026-03-23'
+__updated__ = '2026-12-06'
 
 DEBUG = 1
 GPSD_PORT = 2947

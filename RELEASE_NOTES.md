@@ -1,4 +1,58 @@
 ----------------------------------------
+## What's New in 1.1.20
+
+### Highlights
+
+- **Security**: The container now runs as `nobody` instead of root. The image is pinned and rebuilt weekly, and it has 0 fixable CRITICAL/HIGH CVEs. v1.1.19 had 2 critical and 33 high.
+- **gpsd 3.28**: The gps module is now built from gpsd 3.28 (was 3.26.1)
+- **Bug Fix**: The default `GEOPOINT_LAT`/`GEOPOINT_LON` values were swapped, which put the reference point in Antarctica
+- **Bug Fix**: PPS observations were counted twice when gpsd sent a line the client could not parse
+
+### Changes since v1.1.19
+
+- Docker image runs as `nobody:nogroup` (`USER` in Dockerfile)
+- Base image pinned by digest; `prometheus-client` pinned via `requirements.txt` (0.26.0)
+- Alpine packages upgraded at build time; pip removed from the runtime image
+- `entrypoint.sh`: env values passed as single quoted arguments; `exec` the exporter so it is PID 1 and receives SIGTERM
+- Fix swapped default `GEOPOINT_LAT`/`GEOPOINT_LON` in the Dockerfile, compose files, docs and `gpsd_exporter.defaults`. If you rely on the defaults, the geo-offset histograms will change.
+- Skip unparsed/repeated messages from `gps.next()` so the PPS histogram doesn't double-count
+- Build gps module from gpsd 3.28, verified against a pinned commit
+- CI: least-privilege workflow tokens, all actions pinned to commit SHAs, Trivy gate before push, no image pushes from PRs, SBOM and provenance attestations
+- CI: weekly scheduled rebuild of the latest release to pick up base-image security fixes
+- CI: weekly check that opens an issue when a newer gpsd release is available
+- Release notes workflow: hardened against script injection; uses `gh release` instead of the archived `actions/create-release`
+
+### Docker Image
+
+The Docker image is available at:
+```bash
+ghcr.io/brendanbank/gpsd-prometheus-exporter:1.1.20
+```
+
+### Usage
+
+```bash
+docker run -d \
+  --name gpsd-exporter \
+  --network host \
+  -e GPSD_HOST=localhost \
+  ghcr.io/brendanbank/gpsd-prometheus-exporter:1.1.20
+```
+
+### Multi-Platform Support
+
+This release includes Docker images for 7 architectures:
+- **linux/amd64**: Intel/AMD 64-bit processors
+- **linux/arm64**: Apple Silicon, modern ARM64 servers
+- **linux/arm/v7**: Raspberry Pi 3/4, modern ARM devices
+- **linux/arm/v6**: Raspberry Pi Zero/1, older ARM devices
+- **linux/386**: 32-bit Intel/AMD processors
+- **linux/ppc64le**: IBM POWER processors
+- **linux/s390x**: IBM Z mainframes
+
+Docker will automatically select the correct image for your platform.
+
+----------------------------------------
 ## What's New in 1.1.19
 
 ### Highlights
