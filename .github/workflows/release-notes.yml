@@ -11,33 +11,49 @@ on:
         required: true
         default: 'v1.0.0'
 
+permissions:
+  contents: read
+
 jobs:
   generate-release-notes:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write  # create the GitHub Release
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Get tag name
         id: tag
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ github.event.inputs.tag }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "tag=${{ github.event.inputs.tag }}" >> $GITHUB_OUTPUT
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TAG="$INPUT_TAG"
           else
-            echo "tag=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
+            TAG="${GITHUB_REF#refs/tags/}"
           fi
+          # Only accept vX.Y.Z-style tags; anything else is rejected
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+(\.[0-9]+)*([.-][A-Za-z0-9]+)*$'; then
+            echo "Invalid tag: $TAG" >&2
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
       - name: Generate release notes
         id: release_notes
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
         run: |
-          TAG="${{ steps.tag.outputs.tag }}"
-          PREVIOUS_TAG=$(git describe --tags --abbrev=0 HEAD~1 2>/dev/null || echo "")
+          PREVIOUS_TAG=$(git describe --tags --abbrev=0 "$TAG~1" 2>/dev/null || echo "")
           
           if [ -z "$PREVIOUS_TAG" ]; then
             # First release, compare with initial commit
-            COMMITS=$(git log --oneline --no-merges --reverse main --not $(git rev-list --max-parents=0 HEAD) | head -20)
+            COMMITS=$(git log --oneline --no-merges --reverse "$TAG" --not $(git rev-list --max-parents=0 HEAD) | head -20)
             echo "### What's New in $TAG" > RELEASE_NOTES.md
             echo "" >> RELEASE_NOTES.md
             echo "### Initial Release" >> RELEASE_NOTES.md
@@ -53,7 +69,7 @@ jobs:
             done
           else
             # Compare with previous tag
-            COMMITS=$(git log --oneline --no-merges $PREVIOUS_TAG..HEAD)
+            COMMITS=$(git log --oneline --no-merges "$PREVIOUS_TAG..$TAG")
             echo "## What's New in $TAG" > RELEASE_NOTES.md
             echo "" >> RELEASE_NOTES.md
             echo "### Changes since $PREVIOUS_TAG" >> RELEASE_NOTES.md
@@ -100,26 +116,21 @@ jobs:
           echo "  -e DEBUG=0 \\" >> RELEASE_NOTES.md
           echo "  ghcr.io/brendanbank/gpsd-prometheus-exporter:latest" >> RELEASE_NOTES.md
           echo "\`\`\`" >> RELEASE_NOTES.md
-          
-          # Read the generated notes
-          RELEASE_NOTES=$(cat RELEASE_NOTES.md)
-          echo "notes<<EOF" >> $GITHUB_OUTPUT
-          echo "$RELEASE_NOTES" >> $GITHUB_OUTPUT
-          echo "EOF" >> $GITHUB_OUTPUT
 
       - name: Create GitHub Release
-        uses: actions/create-release@v1
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tag_name: ${{ steps.tag.outputs.tag }}
-          release_name: Release ${{ steps.tag.outputs.tag }}
-          body: ${{ steps.release_notes.outputs.notes }}
-          draft: false
-          prerelease: false
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file RELEASE_NOTES.md
+          else
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "Release $TAG" --notes-file RELEASE_NOTES.md --verify-tag
+          fi
 
       - name: Upload release notes artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-notes-${{ steps.tag.outputs.tag }}
           path: RELEASE_NOTES.md

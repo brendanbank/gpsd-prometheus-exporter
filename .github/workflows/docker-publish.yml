@@ -5,20 +5,67 @@ on:
     tags: [ 'v*' ]
   pull_request:
     branches: [ master ]
+  schedule:
+    # Weekly rebuild of the latest release so published images pick up
+    # base-image and Alpine security fixes between releases.
+    - cron: '17 4 * * 1'
   workflow_dispatch:
+
+# Least privilege by default; jobs that need more ask for it explicitly.
+permissions:
+  contents: read
 
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
+  # gpsd release the vendored gps module is built from. The commit is pinned
+  # as well, so a moved tag upstream fails the build instead of being used.
+  GPSD_VERSION: 3.26.1
+  GPSD_COMMIT: 6034288758037524b11113705d5f89b8e688d5f8
 
 jobs:
+  # Decide which ref to build: the pushed ref normally, or the most recent
+  # release tag for the weekly scheduled rebuild.
+  resolve-ref:
+    runs-on: ubuntu-latest
+    outputs:
+      ref: ${{ steps.ref.outputs.ref }}
+      release_tag: ${{ steps.ref.outputs.release_tag }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Resolve ref
+        id: ref
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          GIT_REF: ${{ github.ref }}
+          GIT_SHA: ${{ github.sha }}
+        run: |
+          if [ "$EVENT_NAME" = "schedule" ]; then
+            TAG=$(git tag --list 'v*' --sort=-v:refname | head -n1)
+            if [ -z "$TAG" ]; then
+              echo "No release tag found" >&2
+              exit 1
+            fi
+            echo "Scheduled rebuild of $TAG"
+            echo "ref=refs/tags/$TAG" >> "$GITHUB_OUTPUT"
+            echo "release_tag=$TAG" >> "$GITHUB_OUTPUT"
+          else
+            echo "ref=$GIT_SHA" >> "$GITHUB_OUTPUT"
+            case "$GIT_REF" in
+              refs/tags/v*) echo "release_tag=${GIT_REF#refs/tags/}" >> "$GITHUB_OUTPUT" ;;
+              *) echo "release_tag=" >> "$GITHUB_OUTPUT" ;;
+            esac
+          fi
+
   # Build gps module once and share across all jobs
   build-gps-module:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
       - name: Build gps Python module from source
         run: |
           # Install build dependencies
@@ -27,7 +74,6 @@ jobs:
             git scons build-essential python3-dev
 
           # Build gps module
-          GPSD_VERSION=3.26.1
           GPSD_REPO=https://gitlab.com/gpsd/gpsd.git
           GPSD_TEMP_DIR=/tmp/gpsd
           GPSD_INSTALL_DIR=/tmp/gpsd-install
@@ -36,6 +82,12 @@ jobs:
           git clone ${GPSD_REPO} ${GPSD_TEMP_DIR}
           cd ${GPSD_TEMP_DIR}
           git checkout -q release-${GPSD_VERSION}
+
+          ACTUAL_COMMIT=$(git rev-parse HEAD)
+          if [ "$ACTUAL_COMMIT" != "$GPSD_COMMIT" ]; then
+            echo "release-${GPSD_VERSION} resolves to $ACTUAL_COMMIT, expected $GPSD_COMMIT" >&2
+            exit 1
+          fi
 
           echo "Building gps Python module..."
           scons install python=yes gpsd=no gpsdclients=no xgps=no libgpsmm=no qt=no shared=yes \
@@ -49,34 +101,38 @@ jobs:
           echo "Build completed successfully!"
 
       - name: Upload gps module as artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: gps-module
           path: gps-artifact/
           retention-days: 1
 
   test:
-    needs: build-gps-module
+    needs: [resolve-ref, build-gps-module]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.resolve-ref.outputs.ref }}
+          persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.9'
+          python-version: '3.14'
 
       - name: Install dependencies
         run: |
-          # Speed up apt by removing man-db to avoid slow trigger processing
-          sudo apt-get remove -y --purge man-db || true
-          sudo rm -f /var/lib/man-db/auto-update || true
           python -m pip install --upgrade pip
-          pip install prometheus-client
+          if [ -f requirements.txt ]; then
+            pip install -r requirements.txt
+          else
+            pip install prometheus-client
+          fi
 
       - name: Download gps module artifact
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: gps-module
           path: gps
@@ -92,31 +148,55 @@ jobs:
           export PYTHONPATH=${GITHUB_WORKSPACE}:${PYTHONPATH}
           python3 -c "import gps; print('gps module OK:', gps.__file__)"
           python3 gpsd_exporter.py --help
-  
+
   build-and-push:
-    needs: [build-gps-module, test]
+    needs: [resolve-ref, build-gps-module, test]
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
-      id-token: write
-      attestations: write
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.resolve-ref.outputs.ref }}
+          persist-credentials: false
 
       - name: Download gps module artifact
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: gps-module
           path: gps
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # Gate: build for amd64 and fail on fixable CRITICAL/HIGH findings
+      # before anything is pushed to the registry.
+      - name: Build image for scanning
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          pull: true
+          load: true
+          push: false
+          tags: gpsd-prometheus-exporter:scan
+          cache-from: type=gha
+
+      - name: Scan image with Trivy (gate)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: gpsd-prometheus-exporter:scan
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: '1'
+          format: table
 
       - name: Log in to Container Registry
-        uses: docker/login-action@v4
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -124,74 +204,58 @@ jobs:
 
       - name: Extract metadata
         id: meta
-        uses: docker/metadata-action@v6
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           tags: |
-            type=ref,event=branch
+            type=ref,event=branch,enable=${{ github.event_name == 'push' }}
             type=ref,event=pr
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+            type=semver,pattern={{version}},value=${{ needs.resolve-ref.outputs.release_tag }},enable=${{ needs.resolve-ref.outputs.release_tag != '' }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ needs.resolve-ref.outputs.release_tag }},enable=${{ needs.resolve-ref.outputs.release_tag != '' }}
+            type=raw,value=latest,enable=${{ needs.resolve-ref.outputs.release_tag != '' }}
 
       - name: Build and push Docker image
         id: build
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          # platforms: linux/amd64,linux/arm64
           platforms: linux/386,linux/amd64,linux/arm/v6,linux/arm/v7,linux/arm64,linux/ppc64le,linux/s390x
-          push: true
+          pull: true
+          push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-          sbom: false
-          provenance: false
+          sbom: true
+          provenance: mode=max
 
     outputs:
       image-digest: ${{ steps.build.outputs.digest }}
 
+  # Full scan of the pushed image, reported to the Security tab.
   security-scan:
     needs: build-and-push
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Run Trivy vulnerability scanner (by digest)
-        uses: aquasecurity/trivy-action@master
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ needs.build-and-push.outputs.image-digest }}
           format: 'sarif'
           output: 'trivy-results.sarif'
 
       - name: Upload Trivy scan results to GitHub Security tab
-        uses: github/codeql-action/upload-sarif@v4
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         if: always()
         with:
           sarif_file: 'trivy-results.sarif'
-
-  # cleanup:
-  #   runs-on: ubuntu-latest
-  #   needs: build-and-push
-  #   permissions:
-  #     contents: read
-  #     packages: write
-  #   steps:
-  #     - name: Delete untagged versions (keep last 10)
-  #       uses: actions/delete-package-versions@v5
-  #       with:
-  #         package-name: gpsd-prometheus-exporter
-  #         package-type: container
-  #         min-versions-to-keep: 10
-  #         delete-only-untagged-versions: true
-
-  #     - name: Delete old SHA-tagged versions (keep last 20)
-  #       uses: actions/delete-package-versions@v5
-  #       with:
-  #         package-name: gpsd-prometheus-exporter
-  #         package-type: container
-  #         min-versions-to-keep: 20
-  #         ignore-versions: '^(latest|v[0-9]+(\.[0-9]+){0,2})$'
-        
+          category: trivy-image

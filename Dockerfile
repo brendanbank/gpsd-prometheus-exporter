@@ -2,7 +2,8 @@
 # The gps Python module is built once in CI/CD and provided as a build context
 # This avoids rebuilding the module for each platform (7+ platforms)
 
-FROM python:3.14-alpine
+# Pinned by digest for reproducible builds; Dependabot (docker ecosystem) bumps it.
+FROM python:3.14-alpine@sha256:5862d971d1f0ae26b258cefa4e893556b1d3aba81bd2ff30888704ad378bab67
 
 ENV PYTHONPATH=/app
 
@@ -10,10 +11,16 @@ LABEL org.opencontainers.image.source="https://github.com/brendanbank/gpsd-prome
 LABEL org.opencontainers.image.description="Prometheus exporter for the gpsd GPS daemon. Collects metrics from the gpsd server and exposes them for scraping."
 LABEL org.opencontainers.image.licenses="BSD-3-Clause"
 
-# Python deps from PyPI
-RUN pip install --no-cache-dir prometheus-client
-
 WORKDIR /app
+
+# Pull in Alpine security fixes released after the base image was built,
+# install pinned Python deps, then remove pip: it is not needed at runtime
+# and its vendored libraries (urllib3, msgpack, setuptools) carry CVEs.
+COPY requirements.txt /tmp/requirements.txt
+RUN apk upgrade --no-cache \
+    && pip install --no-cache-dir -r /tmp/requirements.txt \
+    && pip uninstall -y pip \
+    && rm -f /tmp/requirements.txt
 
 # Copy pre-built gps module from build context (provided by CI/CD or local build)
 # For CI/CD: The gps module is built once and downloaded as an artifact
@@ -21,13 +28,15 @@ WORKDIR /app
 COPY gps /app/gps
 
 # Copy only required runtime files
-COPY entrypoint.sh /app/
+COPY --chmod=755 entrypoint.sh /app/
 COPY gpsd_exporter.py /app/
-
-RUN chmod +x /app/entrypoint.sh
 
 ENV GEOPOINT_LON=38.897809878104574
 ENV GEOPOINT_LAT=-77.03655125936501
 
-CMD [ "./entrypoint.sh" ]
+EXPOSE 9015
 
+# Run unprivileged: the exporter port (9015) does not need root.
+USER nobody:nogroup
+
+CMD [ "./entrypoint.sh" ]
