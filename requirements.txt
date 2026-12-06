@@ -1,0 +1,3 @@
+# Runtime dependencies for the Docker image and CI. Kept pinned so image
+# builds are reproducible; Dependabot (pip ecosystem) bumps this file.
+prometheus-client==0.26.0

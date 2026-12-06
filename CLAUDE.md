@@ -47,7 +47,7 @@ curl -s localhost:9015/metrics
 
 - **Exponential backoff retry**: Connection failures trigger retry with backoff (10s initial, 5min max)
 - **Graceful degradation**: Missing fields use `.get()` with defaults; continues on individual message failures
-- **Privilege dropping**: Switches from root to nobody:nogroup after binding
+- **Privilege dropping**: Docker image runs as `nobody` (`USER` in Dockerfile); when started as root outside Docker, the exporter switches to nobody:nogroup after connecting to gpsd
 - **Thread-safe queue**: Satellite data queued from reader, consumed on `/metrics` scrape
 
 ## Networking
