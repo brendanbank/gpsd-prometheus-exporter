@@ -27,8 +27,8 @@ docker run -d --name gpsd-exporter \
     --network=host \
     -e GPSD_HOST=localhost \
     -e GPSD_PORT=2947 \
-    -e GEOPOINT_LON=38.897809878 \
-    -e GEOPOINT_LAT=-77.036551259 \
+    -e GEOPOINT_LON=-77.036551259 \
+    -e GEOPOINT_LAT=38.897809878 \
     -e PPS_BUCKET_SIZE=250 \
     -e PPS_BUCKET_COUNT=40 \
     -e GEO_BUCKET_SIZE=0.5 \
@@ -47,8 +47,8 @@ docker run -d --name gpsd-exporter \
     -p 9015:9015 \
     -e GPSD_HOST=host.docker.internal \
     -e GPSD_PORT=2947 \
-    -e GEOPOINT_LON=38.897809878 \
-    -e GEOPOINT_LAT=-77.036551259 \
+    -e GEOPOINT_LON=-77.036551259 \
+    -e GEOPOINT_LAT=38.897809878 \
     -e PPS_BUCKET_SIZE=250 \
     -e PPS_BUCKET_COUNT=40 \
     -e GEO_BUCKET_SIZE=0.5 \
@@ -96,8 +96,8 @@ services:
     environment:
       - GPSD_HOST=${GPSD_HOST:-localhost}
       - GPSD_PORT=${GPSD_PORT:-2947}
-      - GEOPOINT_LON=${GEOPOINT_LON:-38.897809878}
-      - GEOPOINT_LAT=${GEOPOINT_LAT:--77.036551259}
+      - GEOPOINT_LON=${GEOPOINT_LON:--77.036551259}
+      - GEOPOINT_LAT=${GEOPOINT_LAT:-38.897809878}
       - PPS_BUCKET_SIZE=${PPS_BUCKET_SIZE:-250}
       - PPS_BUCKET_COUNT=${PPS_BUCKET_COUNT:-40}
       - PPS_TIME1=${PPS_TIME1}
@@ -118,8 +118,8 @@ Create a `.env` file for customization:
 cat > .env << EOF
 GPSD_HOST=localhost
 GPSD_PORT=2947
-GEOPOINT_LON=38.897809878
-GEOPOINT_LAT=-77.036551259
+GEOPOINT_LON=-77.036551259
+GEOPOINT_LAT=38.897809878
 PPS_BUCKET_SIZE=250
 PPS_BUCKET_COUNT=40
 PPS_TIME1=0.123
@@ -163,8 +163,8 @@ services:
     environment:
       - GPSD_HOST=${GPSD_HOST:-localhost}
       - GPSD_PORT=${GPSD_PORT:-2947}
-      - GEOPOINT_LON=${GEOPOINT_LON:-38.897809878}
-      - GEOPOINT_LAT=${GEOPOINT_LAT:--77.036551259}
+      - GEOPOINT_LON=${GEOPOINT_LON:--77.036551259}
+      - GEOPOINT_LAT=${GEOPOINT_LAT:-38.897809878}
       - PPS_BUCKET_SIZE=${PPS_BUCKET_SIZE:-250}
       - PPS_BUCKET_COUNT=${PPS_BUCKET_COUNT:-40}
       - PPS_TIME1=${PPS_TIME1}
@@ -212,8 +212,8 @@ Configure the exporter using environment variables in your `.env` file or docker
 | `GPSD_PORT` | `2947` | gpsd TCP port |
 | `EXPORTER_PORT` | `9015` | Prometheus exporter port |
 | `LISTEN_ADDRESS` | `::` | Exporter listen address. `::` for IPv4+IPv6 dual-stack, `0.0.0.0` for IPv4-only |
-| `GEOPOINT_LON` | `38.897809878` | Reference longitude for offset calculation |
-| `GEOPOINT_LAT` | `-77.036551259` | Reference latitude for offset calculation |
+| `GEOPOINT_LON` | `-77.036551259` | Reference longitude for offset calculation |
+| `GEOPOINT_LAT` | `38.897809878` | Reference latitude for offset calculation |
 | `PPS_BUCKET_SIZE` | `250` | PPS histogram bucket size in nanoseconds |
 | `PPS_TIME1` | (not set) | PPS time1 offset (enables PPS histogram when set) |
 | `VERBOSE` | `1` | Enable verbose output (any value = verbose) |

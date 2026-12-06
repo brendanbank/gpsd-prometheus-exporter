@@ -1,8 +1,8 @@
 # Makefile for building and copying gpsd Python library
 GPSD_REPO = https://gitlab.com/gpsd/gpsd.git
-GPSD_VERSION = 3.26.1
+GPSD_VERSION = 3.28
 # Commit release-$(GPSD_VERSION) must resolve to (keep in sync with CI)
-GPSD_COMMIT = 6034288758037524b11113705d5f89b8e688d5f8
+GPSD_COMMIT = 2c4090e5def236ce9437c7972cc5ba8a530b3e28
 GPSD_TEMP_DIR = /tmp/gpsd
 GPSD_INSTALL_DIR = /tmp/gpsd-install
 TARGET_DIR = ./gps
