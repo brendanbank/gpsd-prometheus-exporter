@@ -104,8 +104,8 @@ jobs:
           echo "  --network=host \\" >> RELEASE_NOTES.md
           echo "  -e GPSD_HOST=localhost \\" >> RELEASE_NOTES.md
           echo "  -e GPSD_PORT=2947 \\" >> RELEASE_NOTES.md
-          echo "  -e GEOPOINT_LON=38.897809878 \\" >> RELEASE_NOTES.md
-          echo "  -e GEOPOINT_LAT=-77.036551259 \\" >> RELEASE_NOTES.md
+          echo "  -e GEOPOINT_LON=-77.036551259 \\" >> RELEASE_NOTES.md
+          echo "  -e GEOPOINT_LAT=38.897809878 \\" >> RELEASE_NOTES.md
           echo "  -e PPS_BUCKET_SIZE=250 \\" >> RELEASE_NOTES.md
           echo "  -e PPS_BUCKET_COUNT=40 \\" >> RELEASE_NOTES.md
           echo "  -e PPS_TIME1=0.123 \\" >> RELEASE_NOTES.md
