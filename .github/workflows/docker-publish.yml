@@ -107,14 +107,16 @@ jobs:
           path: gps-artifact/
           retention-days: 1
 
+  # Smoke test runs on the triggering commit. On the weekly scheduled
+  # rebuild that is master; the release tag being rebuilt was already
+  # tested when it was released.
   test:
-    needs: [resolve-ref, build-gps-module]
+    needs: build-gps-module
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.resolve-ref.outputs.ref }}
           persist-credentials: false
 
       - name: Set up Python
@@ -125,11 +127,7 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          if [ -f requirements.txt ]; then
-            pip install -r requirements.txt
-          else
-            pip install prometheus-client
-          fi
+          pip install -r requirements.txt
 
       - name: Download gps module artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
