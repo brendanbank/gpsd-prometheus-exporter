@@ -41,7 +41,7 @@ The workflow uses the built-in `GITHUB_TOKEN` for package publishing, which is a
 The pipeline includes:
 
 ### 1. **Build GPS Module Job**
-- Clones gpsd repository (version 3.26.1)
+- Clones gpsd repository (version pinned by `GPSD_VERSION` and `GPSD_COMMIT`)
 - Builds the gps Python module from source using scons
 - Uploads module as artifact for subsequent jobs
 - This single build is shared across all jobs for efficiency

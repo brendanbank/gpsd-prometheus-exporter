@@ -76,11 +76,14 @@ When adding a new CLI argument, update all of these:
 ## CI/CD
 
 GitHub Actions workflow (`.github/workflows/docker-publish.yml`):
-1. Builds gps module once (shared across platforms)
+1. Builds gps module once (shared across platforms), from gpsd pinned by `GPSD_VERSION` + `GPSD_COMMIT`
 2. Runs syntax check and import smoke test
-3. Builds multi-platform Docker images (7 architectures)
-4. Security scan with Trivy
-5. Pushes to ghcr.io
+3. Builds an amd64 image and gates on Trivy (fixable CRITICAL/HIGH)
+4. Builds multi-platform Docker images (7 architectures) and pushes to ghcr.io (not for PRs)
+5. Full Trivy scan of the pushed image, uploaded to the Security tab
+6. Weekly scheduled run rebuilds the latest release tag to pick up base-image fixes
+
+`.github/workflows/gpsd-version-check.yml` opens an issue weekly when a newer gpsd release exists. When bumping gpsd, update `GPSD_VERSION`/`GPSD_COMMIT` in both `Makefile` and `docker-publish.yml`.
 
 ## Release Process
 

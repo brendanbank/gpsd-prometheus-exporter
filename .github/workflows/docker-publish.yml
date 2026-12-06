@@ -20,8 +20,8 @@ env:
   IMAGE_NAME: ${{ github.repository }}
   # gpsd release the vendored gps module is built from. The commit is pinned
   # as well, so a moved tag upstream fails the build instead of being used.
-  GPSD_VERSION: 3.26.1
-  GPSD_COMMIT: 6034288758037524b11113705d5f89b8e688d5f8
+  GPSD_VERSION: "3.28"
+  GPSD_COMMIT: 2c4090e5def236ce9437c7972cc5ba8a530b3e28
 
 jobs:
   # Decide which ref to build: the pushed ref normally, or the most recent

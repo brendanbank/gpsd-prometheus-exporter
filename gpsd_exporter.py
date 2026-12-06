@@ -379,7 +379,16 @@ def getPositionData(gpsd, metrics, args):
         # This is more aggressive but prevents the endless loop
         log.error(f"Re-raising unexpected error as connection error: {type(e).__name__}: {e}")
         raise ConnectionError(f"GPSD read error: {type(e).__name__}: {e}")
-    
+
+    # gps.next() returns the previous message object again when gpsd sends a
+    # line it could not parse (non-JSON, or malformed JSON which gps >= 3.28
+    # logs and skips), and a raw string before any message was parsed.
+    # Skip both so a single observation is never counted twice.
+    if isinstance(nx, str) or nx is getattr(gpsd, '_exporter_last_msg', None):
+        log.debug('skipping unparsed or repeated gpsd message')
+        return
+    gpsd._exporter_last_msg = nx
+
     # For a list of all supported classes and fields refer to:
     # https://gpsd.gitlab.io/gpsd/gpsd_json.html
     

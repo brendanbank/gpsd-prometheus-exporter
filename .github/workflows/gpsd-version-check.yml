@@ -1,0 +1,67 @@
+name: gpsd version check
+
+# The gps Python module is built from gpsd source (see Makefile and
+# docker-publish.yml), which Dependabot cannot track. This opens an issue
+# when upstream publishes a newer release than the pinned one.
+
+on:
+  schedule:
+    - cron: '41 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Compare pinned and latest gpsd release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          PINNED=$(sed -n 's/^GPSD_VERSION = //p' Makefile)
+          LATEST=$(git ls-remote --tags --refs https://gitlab.com/gpsd/gpsd.git 'refs/tags/release-*' \
+            | sed 's#.*refs/tags/release-##' \
+            | grep -E '^[0-9]+(\.[0-9]+)+$' \
+            | sort -V | tail -n1)
+
+          echo "Pinned: $PINNED  Latest: $LATEST"
+          if [ -z "$PINNED" ] || [ -z "$LATEST" ]; then
+            echo "Could not determine versions" >&2
+            exit 1
+          fi
+
+          NEWEST=$(printf '%s\n%s\n' "$PINNED" "$LATEST" | sort -V | tail -n1)
+          if [ "$NEWEST" = "$PINNED" ]; then
+            echo "Up to date"
+            exit 0
+          fi
+
+          TITLE="Update gpsd from $PINNED to $LATEST"
+          if gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$TITLE\" in:title" \
+               --json title --jq '.[].title' | grep -Fxq "$TITLE"; then
+            echo "Issue already open"
+            exit 0
+          fi
+
+          printf '%s\n' \
+            "gpsd $LATEST is available; the gps module is built from $PINNED." \
+            "" \
+            "To update:" \
+            "1. Set \`GPSD_VERSION\` and \`GPSD_COMMIT\` in \`Makefile\` and \`.github/workflows/docker-publish.yml\`" \
+            "   (\`git ls-remote https://gitlab.com/gpsd/gpsd.git 'refs/tags/release-$LATEST^{}'\` gives the commit)." \
+            "2. \`make all\`, then check the diff of \`gps/*.py\` for API changes used by \`gpsd_exporter.py\`." \
+            "3. Test the exporter against a current and an older gpsd." \
+            "" \
+            "Release notes: https://gitlab.com/gpsd/gpsd/-/blob/release-$LATEST/NEWS" \
+            > issue.md
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body-file issue.md
