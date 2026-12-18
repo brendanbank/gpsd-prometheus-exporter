@@ -1,4 +1,21 @@
 ----------------------------------------
+## What's New in 1.1.22
+
+Automated release of dependency updates merged by Dependabot.
+
+### Changes since v1.1.21
+
+- Let CI, test and doc commits through the auto-release (#62)
+- Release Dependabot updates and refresh stale images daily (#61)
+- Bump github/codeql-action/upload-sarif (#60)
+
+### Docker Image
+
+```bash
+ghcr.io/brendanbank/gpsd-prometheus-exporter:1.1.22
+```
+
+----------------------------------------
 ## What's New in 1.1.21
 
 ### Highlights
