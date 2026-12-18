@@ -77,11 +77,21 @@ When adding a new CLI argument, update all of these:
 
 GitHub Actions workflow (`.github/workflows/docker-publish.yml`):
 1. Builds gps module once (shared across platforms), from gpsd pinned by `GPSD_VERSION` + `GPSD_COMMIT`
-2. Runs syntax check and import smoke test
-3. Builds an amd64 image and gates on Trivy (fixable CRITICAL/HIGH)
+2. Runs syntax check, import smoke test, and an integration test (`tests/fake_gpsd.py` feeds canned gpsd JSON, `tests/check_metrics.py` asserts on `/metrics`)
+3. Builds an amd64 image, runs the same integration test against the container, and gates on Trivy (fixable CRITICAL/HIGH)
 4. Builds multi-platform Docker images (7 architectures) and pushes to ghcr.io (not for PRs)
 5. Full Trivy scan of the pushed image, uploaded to the Security tab
 6. Weekly scheduled run rebuilds the latest release tag to pick up base-image fixes
+
+Dependabot (`.github/dependabot.yml`) checks the base image daily and pip/Actions weekly with a 5-day cooldown. `.github/workflows/dependabot-automerge.yml` enables auto-merge for base-image digest/patch bumps and pip/Actions patch/minor bumps; anything else is labelled `dependencies: manual review`. A ruleset on `master` requires the `test` and `build-and-push` checks, so auto-merge only fires once they pass. When renaming those jobs, update the ruleset too.
+
+Run the integration test locally:
+
+```bash
+python3 tests/fake_gpsd.py --port 29470 &
+PYTHONPATH=. python3 gpsd_exporter.py -H 127.0.0.1 -p 29470 -E 29015 --pps-histogram --offset-from-geopoint --geopoint-lat 52 --geopoint-lon 5 &
+python3 tests/check_metrics.py --url http://127.0.0.1:29015/metrics
+```
 
 `.github/workflows/gpsd-version-check.yml` opens an issue weekly when a newer gpsd release exists. When bumping gpsd, update `GPSD_VERSION`/`GPSD_COMMIT` in both `Makefile` and `docker-publish.yml`.
 

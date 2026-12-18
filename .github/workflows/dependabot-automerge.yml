@@ -1,0 +1,73 @@
+name: Dependabot auto-merge
+
+# Enables GitHub auto-merge on Dependabot PRs that are safe to take
+# unattended. GitHub then merges only once the required checks of the
+# master ruleset pass (tests, integration tests, Trivy gate); this
+# workflow never merges anything itself.
+#
+#   docker          digest-only and patch bumps of the base image
+#   pip, actions    patch and minor bumps
+#
+# Everything else (major bumps, a new Python version in the base image)
+# gets the "dependencies: manual review" label and waits for a human.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions: {}
+
+jobs:
+  automerge:
+    if: github.event.pull_request.user.login == 'dependabot[bot]' && github.repository == 'brendanbank/gpsd-prometheus-exporter'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Fetch Dependabot metadata
+        id: meta
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+
+      - name: Decide
+        id: decide
+        env:
+          ECOSYSTEM: ${{ steps.meta.outputs.package-ecosystem }}
+          UPDATE_TYPE: ${{ steps.meta.outputs.update-type }}
+          PREV: ${{ steps.meta.outputs.previous-version }}
+          NEW: ${{ steps.meta.outputs.new-version }}
+        run: |
+          echo "ecosystem=$ECOSYSTEM update-type=$UPDATE_TYPE $PREV -> $NEW"
+          MERGE=false
+          case "$ECOSYSTEM" in
+            docker)
+              # Same tag on both sides means only the digest moved.
+              if { [ -n "$PREV" ] && [ "$PREV" = "$NEW" ]; } \
+                 || [ "$UPDATE_TYPE" = "version-update:semver-patch" ]; then
+                MERGE=true
+              fi ;;
+            pip|github_actions)
+              case "$UPDATE_TYPE" in
+                version-update:semver-patch|version-update:semver-minor) MERGE=true ;;
+              esac ;;
+          esac
+          echo "merge=$MERGE" >> "$GITHUB_OUTPUT"
+          echo "Auto-merge: $MERGE"
+
+      - name: Enable auto-merge
+        if: steps.decide.outputs.merge == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: gh pr merge --auto --squash "$PR_URL"
+
+      - name: Leave for manual review
+        if: steps.decide.outputs.merge != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: |
+          # A grouped PR can grow into a major bump after auto-merge was
+          # enabled; take it back in that case.
+          gh pr merge --disable-auto "$PR_URL" || true
+          gh pr edit --add-label "dependencies: manual review" "$PR_URL"
