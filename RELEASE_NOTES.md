@@ -1,4 +1,26 @@
 ----------------------------------------
+## What's New in 1.1.21
+
+### Highlights
+
+- **Security**: Images now get current Alpine packages. The CI build cache had been replaying an old `apk upgrade` layer, so earlier images, including the weekly rebuilds, shipped busybox and sqlite with HIGH CVEs that already had fixes.
+
+### Changes since v1.1.20
+
+- Dockerfile: `APK_UPGRADE_DATE` build-arg rebuilds the OS package upgrade layer at least daily
+- CI: integration test against a fake gpsd, run on the exporter and on the built image
+- CI: Dependabot checks the base image daily; pip and Actions updates wait out a 5-day cooldown
+- CI: safe Dependabot updates (base-image digest/patch, pip/Actions patch/minor) are auto-merged once required checks pass
+
+Note: on the ARM images, Alpine had not yet published the busybox fix at release time. The weekly rebuild picks it up once Alpine publishes it.
+
+### Docker Image
+
+```bash
+ghcr.io/brendanbank/gpsd-prometheus-exporter:1.1.21
+```
+
+----------------------------------------
 ## What's New in 1.1.20
 
 ### Highlights
