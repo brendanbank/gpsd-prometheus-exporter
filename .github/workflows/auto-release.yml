@@ -2,8 +2,9 @@ name: Auto-release
 
 # Daily. Keeps the published image current without manual steps:
 #
-#   release  master has commits since the last tag and every one is a
-#            Dependabot update: bump the patch version and tag a release
+#   release  master has Dependabot updates since the last tag, and every
+#            other commit only touches CI, tests or docs: bump the patch
+#            version and tag a release
 #            (.github/scripts/auto-release.sh). This uses the release
 #            GitHub App, because pushes made with GITHUB_TOKEN do not
 #            trigger docker-publish.yml; the App is a bypass actor on the
@@ -13,8 +14,8 @@ name: Auto-release
 #            Checked per platform because Alpine's ARM mirrors can lag
 #            amd64 by days.
 #
-# Unreleased commits by anyone other than Dependabot are left for a
-# manual release.
+# Unreleased changes to the exporter, Dockerfile, entrypoint or deps are
+# left for a manual release.
 
 on:
   schedule:
@@ -51,20 +52,31 @@ jobs:
           echo "last_tag=$LAST" >> "$GITHUB_OUTPUT"
           echo "head_sha=$HEAD_SHA" >> "$GITHUB_OUTPUT"
 
-          if [ -z "$(git rev-list "$LAST..HEAD")" ]; then
-            echo "Nothing merged since $LAST"
+          # Release when there is at least one Dependabot commit and every
+          # other commit only touches CI, tests or docs (nothing that ends up
+          # in the image). Any other change waits for a manual release.
+          DEPENDABOT='49699333+dependabot[bot]@users.noreply.github.com'
+          UPDATES=0
+          BLOCKING=""
+          for C in $(git rev-list "$LAST..HEAD"); do
+            if [ "$(git log -1 --format=%ae "$C")" = "$DEPENDABOT" ]; then
+              UPDATES=$((UPDATES + 1))
+            elif git diff-tree --no-commit-id --name-only -r "$C" \
+                 | grep -qvE '^(\.github/|tests/)|\.md$'; then
+              BLOCKING="$BLOCKING $(git log -1 --format=%h "$C")"
+            fi
+          done
+
+          if [ -n "$BLOCKING" ]; then
+            echo "::notice::Unreleased changes to the image since $LAST (${BLOCKING# }); release manually."
+            ACTION=refresh
+          elif [ "$UPDATES" -eq 0 ]; then
+            echo "No Dependabot updates since $LAST"
             ACTION=refresh
           else
-            OTHERS=$(git log --format='%ae' "$LAST..HEAD" \
-                     | grep -vxF '49699333+dependabot[bot]@users.noreply.github.com' | sort -u || true)
-            if [ -n "$OTHERS" ]; then
-              echo "::notice::Unreleased non-Dependabot commits since $LAST; release manually."
-              ACTION=refresh
-            else
-              echo "Dependabot updates since $LAST:"
-              git log --oneline "$LAST..HEAD"
-              ACTION=release
-            fi
+            echo "Releasing $UPDATES Dependabot update(s) since $LAST:"
+            git log --oneline "$LAST..HEAD"
+            ACTION=release
           fi
           echo "action=$ACTION" >> "$GITHUB_OUTPUT"
 
