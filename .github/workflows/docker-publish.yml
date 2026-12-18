@@ -7,9 +7,15 @@ on:
     branches: [ master ]
   schedule:
     # Weekly rebuild of the latest release so published images pick up
-    # base-image and Alpine security fixes between releases.
+    # base-image and Alpine security fixes between releases. auto-release.yml
+    # also dispatches a rebuild daily when Alpine packages are out of date.
     - cron: '17 4 * * 1'
   workflow_dispatch:
+    inputs:
+      rebuild_release:
+        description: 'Rebuild the latest release tag instead of the selected ref'
+        type: boolean
+        default: false
 
 # Least privilege by default; jobs that need more ask for it explicitly.
 permissions:
@@ -25,7 +31,7 @@ env:
 
 jobs:
   # Decide which ref to build: the pushed ref normally, or the most recent
-  # release tag for the weekly scheduled rebuild.
+  # release tag for the scheduled or dispatched rebuild.
   resolve-ref:
     runs-on: ubuntu-latest
     outputs:
@@ -42,16 +48,17 @@ jobs:
         id: ref
         env:
           EVENT_NAME: ${{ github.event_name }}
+          REBUILD: ${{ inputs.rebuild_release }}
           GIT_REF: ${{ github.ref }}
           GIT_SHA: ${{ github.sha }}
         run: |
-          if [ "$EVENT_NAME" = "schedule" ]; then
+          if [ "$EVENT_NAME" = "schedule" ] || [ "$REBUILD" = "true" ]; then
             TAG=$(git tag --list 'v*' --sort=-v:refname | head -n1)
             if [ -z "$TAG" ]; then
               echo "No release tag found" >&2
               exit 1
             fi
-            echo "Scheduled rebuild of $TAG"
+            echo "Rebuild of $TAG"
             echo "ref=refs/tags/$TAG" >> "$GITHUB_OUTPUT"
             echo "release_tag=$TAG" >> "$GITHUB_OUTPUT"
           else
@@ -270,7 +277,10 @@ jobs:
     outputs:
       image-digest: ${{ steps.build.outputs.digest }}
 
-  # Full scan of the pushed image, reported to the Security tab.
+  # Full scan of the pushed image, per platform, reported to the Security
+  # tab. Report only: Alpine's ARM mirrors can lag amd64 by days, so a
+  # blocking ARM gate would hold up every release; auto-release.yml
+  # rebuilds once the fixed packages are published.
   security-scan:
     needs: build-and-push
     if: github.event_name != 'pull_request'
@@ -278,6 +288,18 @@ jobs:
     permissions:
       contents: read
       security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            category: trivy-image  # kept from before per-platform scans
+          - platform: linux/arm64
+            category: trivy-image-arm64
+          - platform: linux/arm/v7
+            category: trivy-image-armv7
+          - platform: linux/arm/v6
+            category: trivy-image-armv6
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -286,6 +308,8 @@ jobs:
 
       - name: Run Trivy vulnerability scanner (by digest)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_PLATFORM: ${{ matrix.platform }}
         with:
           image-ref: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ needs.build-and-push.outputs.image-digest }}
           format: 'sarif'
@@ -296,4 +320,4 @@ jobs:
         if: always()
         with:
           sarif_file: 'trivy-results.sarif'
-          category: trivy-image
+          category: ${{ matrix.category }}

@@ -1,0 +1,139 @@
+name: Auto-release
+
+# Daily. Keeps the published image current without manual steps:
+#
+#   release  master has commits since the last tag and every one is a
+#            Dependabot update: bump the patch version and tag a release
+#            (.github/scripts/auto-release.sh). This uses the release
+#            GitHub App, because pushes made with GITHUB_TOKEN do not
+#            trigger docker-publish.yml; the App is a bypass actor on the
+#            master ruleset.
+#   refresh  otherwise, if the latest release image has Alpine package
+#            upgrades available on any platform, rebuild that release.
+#            Checked per platform because Alpine's ARM mirrors can lag
+#            amd64 by days.
+#
+# Unreleased commits by anyone other than Dependabot are left for a
+# manual release.
+
+on:
+  schedule:
+    - cron: '23 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: auto-release
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      action: ${{ steps.plan.outputs.action }}
+      last_tag: ${{ steps.plan.outputs.last_tag }}
+      head_sha: ${{ steps.plan.outputs.head_sha }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: master
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Decide
+        id: plan
+        run: |
+          LAST=$(git tag --list 'v*' --sort=-v:refname | head -n1)
+          HEAD_SHA=$(git rev-parse HEAD)
+          echo "last_tag=$LAST" >> "$GITHUB_OUTPUT"
+          echo "head_sha=$HEAD_SHA" >> "$GITHUB_OUTPUT"
+
+          if [ -z "$(git rev-list "$LAST..HEAD")" ]; then
+            echo "Nothing merged since $LAST"
+            ACTION=refresh
+          else
+            OTHERS=$(git log --format='%ae' "$LAST..HEAD" \
+                     | grep -vxF '49699333+dependabot[bot]@users.noreply.github.com' | sort -u || true)
+            if [ -n "$OTHERS" ]; then
+              echo "::notice::Unreleased non-Dependabot commits since $LAST; release manually."
+              ACTION=refresh
+            else
+              echo "Dependabot updates since $LAST:"
+              git log --oneline "$LAST..HEAD"
+              ACTION=release
+            fi
+          fi
+          echo "action=$ACTION" >> "$GITHUB_OUTPUT"
+
+  release:
+    needs: plan
+    if: needs.plan.outputs.action == 'release'
+    runs-on: ubuntu-latest
+    # Holds the App credentials; only master may use this environment.
+    environment: release
+    steps:
+      - name: Create App token
+        id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.head_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Bump version, commit and tag
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          LAST_TAG: ${{ needs.plan.outputs.last_tag }}
+          HEAD_SHA: ${{ needs.plan.outputs.head_sha }}
+        run: .github/scripts/auto-release.sh
+
+  refresh:
+    needs: plan
+    if: needs.plan.outputs.action == 'refresh'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write  # dispatch docker-publish.yml
+    steps:
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+
+      - name: Check published image for package upgrades
+        id: check
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}
+          LAST_TAG: ${{ needs.plan.outputs.last_tag }}
+        run: |
+          REF="$IMAGE:${LAST_TAG#v}"
+          STALE=""
+          for P in linux/386 linux/amd64 linux/arm/v6 linux/arm/v7 linux/arm64 linux/ppc64le linux/s390x; do
+            UPGRADES=$(docker run --rm --pull always --platform "$P" --user root --entrypoint sh "$REF" \
+                       -c 'apk update -q >/dev/null && apk list -u 2>/dev/null')
+            if [ -n "$UPGRADES" ]; then
+              echo "::group::$P has upgrades"; echo "$UPGRADES"; echo "::endgroup::"
+              STALE="$STALE $P"
+            else
+              echo "$P is current"
+            fi
+          done
+          echo "stale=${STALE# }" >> "$GITHUB_OUTPUT"
+
+      - name: Rebuild latest release
+        if: steps.check.outputs.stale != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          STALE: ${{ steps.check.outputs.stale }}
+        run: |
+          echo "Package upgrades available on: $STALE"
+          gh workflow run docker-publish.yml --repo "$GITHUB_REPOSITORY" --ref master -f rebuild_release=true
+          echo "### Rebuild dispatched (upgrades on: $STALE)" >> "$GITHUB_STEP_SUMMARY"
