@@ -1,9 +1,14 @@
 version: 2
 updates:
+  # Library and action updates wait out a cooldown before Dependabot
+  # proposes them: most hijacked releases are caught and yanked within
+  # days. Merging is automated by .github/workflows/dependabot-automerge.yml.
   - package-ecosystem: "pip"
     directory: "/"
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 5
     groups:
       all-pip-dependencies:
         patterns:
@@ -13,15 +18,19 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 5
     groups:
       all-actions-dependencies:
         patterns:
           - "*"
 
+  # The python:alpine base image carries most of the image's CVE exposure:
+  # check daily and without cooldown, so security rebuilds land fast.
   - package-ecosystem: "docker"
     directory: "/"
     schedule:
-      interval: "weekly"
+      interval: "daily"
     groups:
       all-docker-dependencies:
         patterns:

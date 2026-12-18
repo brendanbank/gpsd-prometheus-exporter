@@ -147,6 +147,20 @@ jobs:
           python3 -c "import gps; print('gps module OK:', gps.__file__)"
           python3 gpsd_exporter.py --help
 
+      # End-to-end: feed the exporter canned gpsd traffic and check /metrics.
+      # This is what makes auto-merging Dependabot updates safe.
+      - name: Integration test against fake gpsd
+        run: |
+          export PYTHONPATH=${GITHUB_WORKSPACE}:${PYTHONPATH}
+          python3 tests/fake_gpsd.py --port 2947 &
+          python3 gpsd_exporter.py -H 127.0.0.1 -p 2947 -E 9015 \
+            --pps-histogram --offset-from-geopoint \
+            --geopoint-lat 52 --geopoint-lon 5 > exporter.log 2>&1 &
+          if ! python3 tests/check_metrics.py --url http://127.0.0.1:9015/metrics --timeout 60; then
+            echo "--- exporter log ---"; cat exporter.log
+            exit 1
+          fi
+
   build-and-push:
     needs: [resolve-ref, build-gps-module, test]
     runs-on: ubuntu-latest
@@ -170,6 +184,12 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
+      # Without this the GHA layer cache replays an old "apk upgrade" layer
+      # for as long as the Dockerfile and base digest are unchanged.
+      - name: Daily cache key for OS package upgrades
+        id: apk
+        run: echo "date=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+
       # Gate: build for amd64 and fail on fixable CRITICAL/HIGH findings
       # before anything is pushed to the registry.
       - name: Build image for scanning
@@ -182,6 +202,25 @@ jobs:
           push: false
           tags: gpsd-prometheus-exporter:scan
           cache-from: type=gha
+          build-args: APK_UPGRADE_DATE=${{ steps.apk.outputs.date }}
+
+      # Run the image itself (new base image, entrypoint, non-root user)
+      # against the fake gpsd, so a base-image bump that breaks the
+      # runtime fails here instead of in production.
+      - name: Integration test of the built image
+        # Release tags from before the tests existed are still rebuilt weekly.
+        if: hashFiles('tests/check_metrics.py') != ''
+        run: |
+          python3 tests/fake_gpsd.py --port 2947 &
+          docker run -d --name exporter-test --network host \
+            -e GPSD_HOST=127.0.0.1 -e GPSD_PORT=2947 -e EXPORTER_PORT=9015 \
+            -e GEOPOINT_LAT=52 -e GEOPOINT_LON=5 -e PPS_TIME1=0 \
+            gpsd-prometheus-exporter:scan
+          if ! python3 tests/check_metrics.py --url http://127.0.0.1:9015/metrics --timeout 60; then
+            echo "--- container log ---"; docker logs exporter-test
+            exit 1
+          fi
+          docker rm -f exporter-test
 
       - name: Scan image with Trivy (gate)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -223,6 +262,7 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
+          build-args: APK_UPGRADE_DATE=${{ steps.apk.outputs.date }}
           cache-to: type=gha,mode=max
           sbom: true
           provenance: mode=max
