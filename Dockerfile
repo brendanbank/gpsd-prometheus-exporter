@@ -16,8 +16,12 @@ WORKDIR /app
 # Pull in Alpine security fixes released after the base image was built,
 # install pinned Python deps, then remove pip: it is not needed at runtime
 # and its vendored libraries (urllib3, msgpack, setuptools) carry CVEs.
+# CI passes the build date as APK_UPGRADE_DATE: a changed value invalidates
+# the layer cache from here on, so a cached layer never pins stale packages.
+ARG APK_UPGRADE_DATE=unset
 COPY requirements.txt /tmp/requirements.txt
-RUN apk upgrade --no-cache \
+RUN echo "OS packages upgraded on ${APK_UPGRADE_DATE}" \
+    && apk upgrade --no-cache \
     && pip install --no-cache-dir -r /tmp/requirements.txt \
     && pip uninstall -y pip \
     && rm -f /tmp/requirements.txt
