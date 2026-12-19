@@ -5,11 +5,13 @@ name: Dependabot auto-merge
 # master ruleset pass (tests, integration tests, Trivy gate); this
 # workflow never merges anything itself.
 #
-#   docker          digest-only and patch bumps of the base image
+#   docker          digest, patch and minor bumps of the base image
+#                   (python:3.14-alpine -> 3.15-alpine included: staying
+#                   current on Python is intended, CI catches breakage)
 #   pip, actions    patch and minor bumps
 #
-# Everything else (major bumps, a new Python version in the base image)
-# gets the "dependencies: manual review" label and waits for a human.
+# Major bumps get the "dependencies: manual review" label and wait for a
+# human.
 
 on:
   pull_request:
@@ -42,10 +44,12 @@ jobs:
           case "$ECOSYSTEM" in
             docker)
               # Same tag on both sides means only the digest moved.
-              if { [ -n "$PREV" ] && [ "$PREV" = "$NEW" ]; } \
-                 || [ "$UPDATE_TYPE" = "version-update:semver-patch" ]; then
+              if { [ -n "$PREV" ] && [ "$PREV" = "$NEW" ]; }; then
                 MERGE=true
-              fi ;;
+              fi
+              case "$UPDATE_TYPE" in
+                version-update:semver-patch|version-update:semver-minor) MERGE=true ;;
+              esac ;;
             pip|github_actions)
               case "$UPDATE_TYPE" in
                 version-update:semver-patch|version-update:semver-minor) MERGE=true ;;
