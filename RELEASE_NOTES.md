@@ -1,4 +1,23 @@
 ----------------------------------------
+## What's New in 1.1.23
+
+Automated release of dependency updates merged by Dependabot.
+
+### Changes since v1.1.22
+
+- Bump python (#64)
+- Bump prometheus-client (#65)
+- Bump github/codeql-action/upload-sarif (#66)
+- Merge pull request #63 from brendanbank/automerge-python-minor
+- Auto-merge base-image minor bumps, including new Python versions
+
+### Docker Image
+
+```bash
+ghcr.io/brendanbank/gpsd-prometheus-exporter:1.1.23
+```
+
+----------------------------------------
 ## What's New in 1.1.22
 
 Automated release of dependency updates merged by Dependabot.
