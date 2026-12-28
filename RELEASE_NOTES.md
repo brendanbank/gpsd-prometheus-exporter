@@ -1,4 +1,19 @@
 ----------------------------------------
+## What's New in 1.1.24
+
+Automated release of dependency updates merged by Dependabot.
+
+### Changes since v1.1.23
+
+- Bump prometheus-client (#67)
+
+### Docker Image
+
+```bash
+ghcr.io/brendanbank/gpsd-prometheus-exporter:1.1.24
+```
+
+----------------------------------------
 ## What's New in 1.1.23
 
 Automated release of dependency updates merged by Dependabot.
