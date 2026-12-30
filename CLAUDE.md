@@ -100,7 +100,7 @@ python3 tests/check_metrics.py --url http://127.0.0.1:29015/metrics
 ## Release Process
 
 1. Bump `__version__` and `__updated__` in `gpsd_exporter.py`
-2. Update `RELEASE_NOTES.md`
+2. Update `RELEASE_NOTES.md`; the entry must start with `## What's New in x.y.z`, as `release-notes.yml` publishes it as the GitHub release page
 3. Commit and push to master
 4. Create annotated tag: `git tag -a v1.x.x -m "..."`
 5. Push tag: `git push origin v1.x.x`
