@@ -77,7 +77,7 @@ When adding a new CLI argument, update all of these:
 
 GitHub Actions workflow (`.github/workflows/docker-publish.yml`):
 1. Builds gps module once (shared across platforms), from gpsd pinned by `GPSD_VERSION` + `GPSD_COMMIT`
-2. Runs syntax check, import smoke test, and an integration test (`tests/fake_gpsd.py` feeds canned gpsd JSON, `tests/check_metrics.py` asserts on `/metrics`)
+2. Runs syntax check, import smoke test, unit tests (`python3 -m unittest discover -s tests`), and an integration test (`tests/fake_gpsd.py` feeds canned gpsd JSON, `tests/check_metrics.py` asserts on `/metrics`)
 3. Builds an amd64 image, runs the same integration test against the container, and gates on Trivy (fixable CRITICAL/HIGH)
 4. Builds multi-platform Docker images (7 architectures) and pushes to ghcr.io (not for PRs)
 5. Full Trivy scan of the pushed image (amd64, arm64, arm/v7, arm/v6), uploaded to the Security tab. Report only: Alpine's ARM mirrors lag amd64

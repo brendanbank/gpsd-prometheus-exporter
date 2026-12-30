@@ -343,11 +343,11 @@ def init_metrics(args):
         
         metrics['GEO_OFFSET'] = Histogram('gpsd_geo_offset_m_histogram', 'Geo offset Histogram (meters)', 
                                           buckets=GEO_BUCKETS_OFFSET, registry=registry)
-        metrics['GEO_OFFSET_Y'] = Histogram('gpsd_geo_bearing_x_histogram', 
-                                            'Y offset in meters from static geo point', 
+        metrics['GEO_OFFSET_X'] = Histogram('gpsd_geo_bearing_x_histogram',
+                                            'X offset in meters from static geo point',
                                             buckets=GEO_BUCKETS_YX, registry=registry)
-        metrics['GEO_OFFSET_X'] = Histogram('gpsd_geo_bearing_y_histogram', 
-                                            'X offset in meters from static geo point', 
+        metrics['GEO_OFFSET_Y'] = Histogram('gpsd_geo_bearing_y_histogram',
+                                            'Y offset in meters from static geo point',
                                             buckets=GEO_BUCKETS_YX, registry=registry)
 
 
@@ -492,14 +492,14 @@ def getPositionData(gpsd, metrics, args):
         log.debug(nx)
 
 def MeterOffsetSmall(c1, c2):
-    "Return offset in meters of second arg from first."
+    "Return (x, y) offset in meters of second arg from first; east/north positive."
     (lat1, lon1) = c1
     (lat2, lon2) = c2
     dx = gps.misc.EarthDistanceSmall((lat1, lon1), (lat1, lon2))
     dy = gps.misc.EarthDistanceSmall((lat1, lon1), (lat2, lon1))
-    if lat1 < lat2:
+    if lat2 < lat1:
         dy = -dy
-    if lon1 < lon2:
+    if lon2 < lon1:
         dx = -dx
     return (dx, dy)
 
