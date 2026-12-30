@@ -154,6 +154,9 @@ jobs:
           python3 -c "import gps; print('gps module OK:', gps.__file__)"
           python3 gpsd_exporter.py --help
 
+      - name: Unit tests
+        run: python3 -m unittest discover -s tests -v
+
       # End-to-end: feed the exporter canned gpsd traffic and check /metrics.
       # This is what makes auto-merging Dependabot updates safe.
       - name: Integration test against fake gpsd

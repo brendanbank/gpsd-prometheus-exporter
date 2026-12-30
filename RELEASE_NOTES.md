@@ -1,4 +1,23 @@
 ----------------------------------------
+## What's New in 1.1.25
+
+### Bug Fixes
+
+- Fix the `--offset-from-geopoint` x/y histograms (#68, thanks @xmacg198620). `gpsd_geo_bearing_x_histogram` and `gpsd_geo_bearing_y_histogram` were swapped, and both had the wrong sign. x is now the east/west offset (east positive) and y the north/south offset (north positive).
+
+**Values change on upgrade.** Metric names stay the same, but history recorded before the upgrade is still swapped and inverted. Remove any compensation for this from your queries and dashboards. `gpsd_geo_offset_m_histogram` (total distance) is not affected, and the bundled Grafana dashboard needs no change.
+
+### Testing
+
+- CI runs the unit tests, and the integration test now checks the x/y offset values.
+
+### Docker Image
+
+```bash
+ghcr.io/brendanbank/gpsd-prometheus-exporter:1.1.25
+```
+
+----------------------------------------
 ## What's New in 1.1.24
 
 Automated release of dependency updates merged by Dependabot.

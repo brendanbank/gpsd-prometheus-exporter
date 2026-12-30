@@ -3,7 +3,8 @@
 expected metrics. Polls the endpoint until every check passes or the
 timeout runs out, then prints what is still missing and exits 1.
 
-Expects the exporter to run with --pps-histogram and --offset-from-geopoint.
+Expects the exporter to run with --pps-histogram and --offset-from-geopoint
+--geopoint-lat 52 --geopoint-lon 5.
 
 Usage: check_metrics.py [--url http://127.0.0.1:9015/metrics] [--timeout 60]
 """
@@ -29,6 +30,15 @@ EXACT = {
     # Missing svid/gnssid fall back to PRN and 0.
     'gpsd_sat_ss{PRN="77",gnssid="0",svid="77",used="False"}': 20.0,
 }
+
+# Mean of a histogram (sum / count), in meters. The fake position is north-east
+# of the reference point (52, 5), so x (east) and y (north) are both positive;
+# their different sizes also catch the two histograms being swapped.
+MEAN = {
+    'gpsd_geo_bearing_x_histogram': 6.85,
+    'gpsd_geo_bearing_y_histogram': 11.13,
+}
+MEAN_TOLERANCE = 0.05
 
 # Series that must exist with a value above zero.
 POSITIVE = [
@@ -63,6 +73,11 @@ def failures(text):
         got = series.get(name)
         if got is None or abs(got - want) > 1e-6:
             out.append(f'{name}: want {want}, got {got}')
+    for name, want in MEAN.items():
+        count = series.get(name + '_count', 0)
+        got = series.get(name + '_sum', 0) / count if count else None
+        if got is None or abs(got - want) > MEAN_TOLERANCE:
+            out.append(f'{name} mean: want {want}, got {got}')
     for name in POSITIVE:
         if series.get(name, 0) <= 0:
             out.append(f'{name}: want > 0, got {series.get(name)}')
@@ -86,7 +101,8 @@ def main():
                 text = resp.read().decode()
             problems = failures(text)
             if not problems:
-                print(f'OK: all {len(EXACT) + len(POSITIVE) + 1} checks passed')
+                total = len(EXACT) + len(MEAN) + len(POSITIVE) + 1
+                print(f'OK: all {total} checks passed')
                 return 0
         except OSError as e:
             problems = [f'exporter did not answer: {e}']
