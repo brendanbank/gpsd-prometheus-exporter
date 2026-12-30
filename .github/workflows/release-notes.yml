@@ -44,78 +44,41 @@ jobs:
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
+      # Use this version's entry in RELEASE_NOTES.md as the release page. Without
+      # an entry, fall back to the list of commits since the previous tag.
       - name: Generate release notes
         id: release_notes
         env:
           TAG: ${{ steps.tag.outputs.tag }}
         run: |
-          PREVIOUS_TAG=$(git describe --tags --abbrev=0 "$TAG~1" 2>/dev/null || echo "")
-          
-          if [ -z "$PREVIOUS_TAG" ]; then
-            # First release, compare with initial commit
-            COMMITS=$(git log --oneline --no-merges --reverse "$TAG" --not $(git rev-list --max-parents=0 HEAD) | head -20)
-            echo "### What's New in $TAG" > RELEASE_NOTES.md
-            echo "" >> RELEASE_NOTES.md
-            echo "### Initial Release" >> RELEASE_NOTES.md
-            echo "" >> RELEASE_NOTES.md
-            echo "This is the initial release of gpsd-prometheus-exporter." >> RELEASE_NOTES.md
-            echo "" >> RELEASE_NOTES.md
-            echo "### Key Features:" >> RELEASE_NOTES.md
-            echo "" >> RELEASE_NOTES.md
-            echo "$COMMITS" | while read -r commit; do
-              if [ ! -z "$commit" ]; then
-                echo "- $commit" >> RELEASE_NOTES.md
+          VERSION="${TAG#v}"
+          git show "$TAG:RELEASE_NOTES.md" 2>/dev/null \
+            | awk -v h="## What's New in $VERSION" \
+                '$0 == h {p=1} p && /^-{20,}$/ {exit} p' > release-body.md || true
+
+          if [ ! -s release-body.md ]; then
+            echo "::notice::No RELEASE_NOTES.md entry for $VERSION; listing commits instead."
+            PREVIOUS_TAG=$(git describe --tags --abbrev=0 "$TAG~1" 2>/dev/null || echo "")
+            {
+              echo "## What's New in $VERSION"
+              echo
+              if [ -n "$PREVIOUS_TAG" ]; then
+                echo "### Changes since $PREVIOUS_TAG"
+                echo
+                git log --no-merges --format='- %h %s' "$PREVIOUS_TAG..$TAG"
+              else
+                echo "Initial release."
               fi
-            done
-          else
-            # Compare with previous tag
-            COMMITS=$(git log --oneline --no-merges "$PREVIOUS_TAG..$TAG")
-            echo "## What's New in $TAG" > RELEASE_NOTES.md
-            echo "" >> RELEASE_NOTES.md
-            echo "### Changes since $PREVIOUS_TAG" >> RELEASE_NOTES.md
-            echo "" >> RELEASE_NOTES.md
-            echo "$COMMITS" | while read -r commit; do
-              if [ ! -z "$commit" ]; then
-                echo "- $commit" >> RELEASE_NOTES.md
-              fi
-            done
+              echo
+              echo '### Docker Image'
+              echo
+              echo '```bash'
+              # Image tags have no "v" prefix.
+              echo "ghcr.io/$GITHUB_REPOSITORY:$VERSION"
+              echo '```'
+            } > release-body.md
           fi
-          
-          # Add Docker image information
-          echo "" >> RELEASE_NOTES.md
-          echo "### Docker Image" >> RELEASE_NOTES.md
-          echo "" >> RELEASE_NOTES.md
-          echo "The Docker image is available at:" >> RELEASE_NOTES.md
-          echo "\`\`\`bash" >> RELEASE_NOTES.md
-          echo "ghcr.io/brendanbank/gpsd-prometheus-exporter:latest" >> RELEASE_NOTES.md
-          echo "\`\`\`" >> RELEASE_NOTES.md
-          echo "Or use the specific tag:" >> RELEASE_NOTES.md
-          echo "\`\`\`" >> RELEASE_NOTES.md
-          echo "ghcr.io/brendanbank/gpsd-prometheus-exporter:$TAG" >> RELEASE_NOTES.md
-          echo "\`\`\`" >> RELEASE_NOTES.md
-          echo "" >> RELEASE_NOTES.md
-          
-          # Add usage example
-          echo "### Usage" >> RELEASE_NOTES.md
-          echo "" >> RELEASE_NOTES.md
-          echo "\`\`\`bash" >> RELEASE_NOTES.md
-          echo "docker run -d \\" >> RELEASE_NOTES.md
-          echo "  --name gpsd-exporter \\" >> RELEASE_NOTES.md
-          echo "  --network=host \\" >> RELEASE_NOTES.md
-          echo "  -e GPSD_HOST=localhost \\" >> RELEASE_NOTES.md
-          echo "  -e GPSD_PORT=2947 \\" >> RELEASE_NOTES.md
-          echo "  -e GEOPOINT_LON=-77.036551259 \\" >> RELEASE_NOTES.md
-          echo "  -e GEOPOINT_LAT=38.897809878 \\" >> RELEASE_NOTES.md
-          echo "  -e PPS_BUCKET_SIZE=250 \\" >> RELEASE_NOTES.md
-          echo "  -e PPS_BUCKET_COUNT=40 \\" >> RELEASE_NOTES.md
-          echo "  -e PPS_TIME1=0.123 \\" >> RELEASE_NOTES.md
-          echo "  -e GEO_BUCKET_SIZE=0.5 \\" >> RELEASE_NOTES.md
-          echo "  -e GEO_BUCKET_COUNT=40 \\" >> RELEASE_NOTES.md
-          echo "  -e EXPORTER_PORT=9015 \\" >> RELEASE_NOTES.md
-          echo "  -e VERBOSE=1 \\" >> RELEASE_NOTES.md
-          echo "  -e DEBUG=0 \\" >> RELEASE_NOTES.md
-          echo "  ghcr.io/brendanbank/gpsd-prometheus-exporter:latest" >> RELEASE_NOTES.md
-          echo "\`\`\`" >> RELEASE_NOTES.md
+          cat release-body.md
 
       - name: Create GitHub Release
         env:
@@ -123,14 +86,14 @@ jobs:
           TAG: ${{ steps.tag.outputs.tag }}
         run: |
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file RELEASE_NOTES.md
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file release-body.md
           else
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
-              --title "Release $TAG" --notes-file RELEASE_NOTES.md --verify-tag
+              --title "Release $TAG" --notes-file release-body.md --verify-tag
           fi
 
       - name: Upload release notes artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-notes-${{ steps.tag.outputs.tag }}
-          path: RELEASE_NOTES.md
+          path: release-body.md
