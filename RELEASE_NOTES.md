@@ -3,13 +3,17 @@
 
 ### Bug Fixes
 
-- Fix the `--offset-from-geopoint` x/y histograms (#68, thanks @xmacg198620). `gpsd_geo_bearing_x_histogram` and `gpsd_geo_bearing_y_histogram` were swapped, and both had the wrong sign. x is now the east/west offset (east positive) and y the north/south offset (north positive).
+- Fix the `--offset-from-geopoint` x/y histograms (#68). `gpsd_geo_bearing_x_histogram` and `gpsd_geo_bearing_y_histogram` were swapped, and both had the wrong sign. x is now the east/west offset (east positive) and y the north/south offset (north positive).
 
 **Values change on upgrade.** Metric names stay the same, but history recorded before the upgrade is still swapped and inverted. Remove any compensation for this from your queries and dashboards. `gpsd_geo_offset_m_histogram` (total distance) is not affected, and the bundled Grafana dashboard needs no change.
 
 ### Testing
 
 - CI runs the unit tests, and the integration test now checks the x/y offset values.
+
+### Credits
+
+- Thanks to [@xmacg198620](https://github.com/xmacg198620) for finding and reporting the swapped and inverted x/y offsets, and for contributing the fix and its unit tests (#68).
 
 ### Docker Image
 
